@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import javax.swing.text.View;
+
 public class MovieTypes {
 
     public record Input(@NotBlank @Size(max=120) String title,

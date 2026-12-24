@@ -1,12 +1,15 @@
 package com.acciojobs.bookmyshow.service;
 
+import com.acciojobs.bookmyshow.entity.BmsAccount;
 import com.acciojobs.bookmyshow.entity.BmsCustomer;
 import com.acciojobs.bookmyshow.exception.BmsConflict;
 import com.acciojobs.bookmyshow.exception.BmsMissing;
 import com.acciojobs.bookmyshow.model.CustomerTypes;
+import com.acciojobs.bookmyshow.repository.BmsAccountRepository;
 import com.acciojobs.bookmyshow.repository.BmsCustomerRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -17,6 +20,8 @@ import java.util.Locale;
 public class BmsCustomerService {
 
     private final BmsCustomerRepository repository;
+    private final BmsAccountRepository accountRepository;
+    private final PasswordEncoder encoder;
 
     public CustomerTypes.View create(CustomerTypes.Input input){
         String email = input.email().strip().toLowerCase(Locale.ROOT);
@@ -24,10 +29,12 @@ public class BmsCustomerService {
         if(repository.existsByEmail(email)){
             throw new BmsConflict("Email already in use!");
         }
+//CUSTOMER => EMAIL+ NAME -> SAVE -> CUSTOMER TABLE -> ID
+        BmsCustomer cust = repository.save(new BmsCustomer(input.name().strip(), email));
+        String hash = encoder.encode(input.password());
+        accountRepository.save(new BmsAccount(cust.getId(), hash, false));
 
-        BmsCustomer cust = new BmsCustomer(input.name().strip(), email);
-
-        return CustomerTypes.View.from(repository.save(cust));
+        return CustomerTypes.View.from(cust);
     }
 
     public CustomerTypes.View get(long id){
@@ -37,4 +44,6 @@ public class BmsCustomerService {
                         )
                 );
     }
+
+
 }
