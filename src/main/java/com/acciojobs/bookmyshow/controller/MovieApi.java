@@ -1,7 +1,6 @@
 package com.acciojobs.bookmyshow.controller;
 
 import com.acciojobs.bookmyshow.model.MovieTypes;
-import com.acciojobs.bookmyshow.service.BmsMovieCacheService;
 import com.acciojobs.bookmyshow.service.BmsMovieService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +14,7 @@ import java.util.List;
 public class MovieApi {
 
     private final BmsMovieService service;
-    private final BmsMovieCacheService cacheService;
+
 
     @PostMapping
     public MovieTypes.View create(@Valid @RequestBody MovieTypes.Input input){
