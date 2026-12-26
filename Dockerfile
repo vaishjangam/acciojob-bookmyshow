@@ -1,8 +1,10 @@
-FROM maven:3.9-eclipse-temurin-25 AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /src
-COPY settings.xml pom.xml ./
+COPY .mvn .mvn
+COPY mvnw pom.xml ./
 COPY src src
-RUN mvn -s settings.xml -B -DskipTests package \
+RUN sed -i 's/\r$//' mvnw \
+    && sh mvnw -B -DskipTests package \
     && cp target/bookmyshow-*.jar /tmp/app.jar
 
 FROM eclipse-temurin:25-jre
