@@ -3,9 +3,11 @@ package com.acciojobs.bookmyshow.service;
 import com.acciojobs.bookmyshow.entity.*;
 import com.acciojobs.bookmyshow.exception.BmsConflict;
 import com.acciojobs.bookmyshow.exception.BmsMissing;
+import com.acciojobs.bookmyshow.model.BookingConfirmed;
 import com.acciojobs.bookmyshow.model.HoldTypes;
 import com.acciojobs.bookmyshow.repository.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -28,6 +30,7 @@ public class SeatHoldService {
     private final HoldingLineRepository lines;
     private final HoldClaimRepository claims;
     private final BmsCustomerRepository customers;
+    private final ApplicationEventPublisher publisher;
 
     public HoldTypes.View hold(long showId, long customerId, HoldTypes.Input input){
 
@@ -141,6 +144,23 @@ public class SeatHoldService {
             }
         }
         booking.markConfirmed();
+
+//        ALL DATABASE UPDATE ARE DONE
+        BmsShow show = owned.getFirst().getShowSeat().getShow();
+
+        BmsCustomer customer = customers.findById(customerId)
+                .orElseThrow(() -> new BmsMissing("Customer not found"));
+
+        List<String> labels = owned.stream().map(line -> line.getShowSeat()
+                .getPhysicalSeat()
+                .getLabel())
+                .toList();
+
+        int total = owned.stream().mapToInt(HoldLine::getPrice).sum();
+
+        publisher.publishEvent(new BookingConfirmed(ref, customer.getEmail(), show.getMovie().getTitle(), show.getTheatre().getName(),
+                show.getStartsAt().toString(), labels, total));
+
         return new HoldTypes.BookingActionView(ref,seatIds,"CONFIRMED");
 
     }
@@ -153,7 +173,10 @@ public class SeatHoldService {
         }
 
         for(HoldLine line : owned){
-            seats.findForUpdate(line.getShowSeat().getId(), line.getShowSeat().getShow().getId())
+            long seatId = line.getShowSeat().getId();
+            long showId = line.getShowSeat().getShow().getId();
+
+            seats.findForUpdate(showId, seatId)
                     .orElseThrow(() -> new BmsMissing("Show seat not found!"));
         }
         return owned;
