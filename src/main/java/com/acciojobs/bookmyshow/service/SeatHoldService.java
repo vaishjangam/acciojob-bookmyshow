@@ -3,11 +3,10 @@ package com.acciojobs.bookmyshow.service;
 import com.acciojobs.bookmyshow.entity.*;
 import com.acciojobs.bookmyshow.exception.BmsConflict;
 import com.acciojobs.bookmyshow.exception.BmsMissing;
-import com.acciojobs.bookmyshow.model.BookingConfirmed;
 import com.acciojobs.bookmyshow.model.HoldTypes;
 import com.acciojobs.bookmyshow.repository.*;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
+import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -30,9 +29,8 @@ public class SeatHoldService {
     private final HoldingLineRepository lines;
     private final HoldClaimRepository claims;
     private final BmsCustomerRepository customers;
-    private final ApplicationEventPublisher publisher;
 
-    public HoldTypes.View hold(long showId, long customerId, HoldTypes.Input input){
+    public HoldTypes.View hold(long showId, long customerId, HoldTypes.@NonNull Input input){
 
         if(!customers.existsById(customerId)){
             throw new BmsMissing("Customer not found!");
@@ -121,15 +119,18 @@ public class SeatHoldService {
 //        return new HoldTypes.BookingActionView(ref, seatId, "CONFIRMED");
 //    }
 
+
     public HoldTypes.BookingActionView confirm(String ref, long customerId){
 
+        // GET ALL SEATS IN CURRENT BOOKING
         List<HoldLine> owned = lockOwnedSeats(ref, customerId);
 
-        List<Long> seatIds = owned.stream().map( line -> line.getShowSeat().getId()).toList();
+        // GET SEATS ID
+        List<Long> seatIds = owned.stream().map(line -> line.getShowSeat().getId()).toList();
 
-        HoldBooking booking=bookings.findByRef(ref)
-                .orElseThrow(()-> new BmsMissing("Booking not found"));
-        // VALIDATE BOOKING AND LOCK THE ROW IN BOOKING TABLe
+        // VALIDATE BOOKING AND LOCK THE ROW IN BOOKING TABLE
+        HoldBooking booking = bookings.findByRef(ref)
+                .orElseThrow(() -> new BmsMissing("Booking not found!"));
 
         if("CONFIRMED".equals(booking.getState())){
             return new HoldTypes.BookingActionView(ref, seatIds, "CONFIRMED");
@@ -138,34 +139,21 @@ public class SeatHoldService {
         if(!"HELD".equals(booking.getState()) || bookings.countFutureShows(booking.getShowId()) == 0){
             throw new BmsConflict("This booking cannot be confirmed!");
         }
-        for(long seatId:seatIds){
-            if(claims.confirmActiveClaim(seatId,ref)==0){
-                throw new BmsConflict("One or more seats no longer have and active hold");
+
+        // BOOKING TABLE --> STATE --> CONFIRMED
+        // CLAIM TABLE --> FOR ALL SEATS --> DEADLINE = NULL
+
+        for(long seatId : seatIds){
+            if(claims.confirmActiveClaim(seatId, ref) == 0){
+                throw new BmsConflict("One or more seats no longer have an active hold!");
             }
         }
+
         booking.markConfirmed();
-
-//        ALL DATABASE UPDATE ARE DONE
-        BmsShow show = owned.getFirst().getShowSeat().getShow();
-
-        BmsCustomer customer = customers.findById(customerId)
-                .orElseThrow(() -> new BmsMissing("Customer not found"));
-
-        List<String> labels = owned.stream().map(line -> line.getShowSeat()
-                .getPhysicalSeat()
-                .getLabel())
-                .toList();
-
-        int total = owned.stream().mapToInt(HoldLine::getPrice).sum();
-
-        publisher.publishEvent(new BookingConfirmed(ref, customer.getEmail(), show.getMovie().getTitle(), show.getTheatre().getName(),
-                show.getStartsAt().toString(), labels, total));
-
-        return new HoldTypes.BookingActionView(ref,seatIds,"CONFIRMED");
-
+        return  new HoldTypes.BookingActionView(ref, seatIds, "CONFIRMED");
     }
 
-    public List<HoldLine> lockOwnedSeats(String ref, long customerId){
+    private List<HoldLine> lockOwnedSeats(String ref, long customerId){
         List<HoldLine> owned = lines.findByIdRefAndBookingCustomerIdOrderByIdSeatIdAsc(ref, customerId);
 
         if(owned.isEmpty()){
@@ -173,41 +161,41 @@ public class SeatHoldService {
         }
 
         for(HoldLine line : owned){
-            long seatId = line.getShowSeat().getId();
-            long showId = line.getShowSeat().getShow().getId();
-
-            seats.findForUpdate(showId, seatId)
+            seats.findForUpdate(line.getShowSeat().getShow().getId(), line.getShowSeat().getId())
                     .orElseThrow(() -> new BmsMissing("Show seat not found!"));
         }
+
         return owned;
     }
 
     public HoldTypes.CancellationView cancel(String ref, long customerId){
 
+        // GET ALL SEATS IN CURRENT BOOKING
         List<HoldLine> owned = lockOwnedSeats(ref, customerId);
 
-        List<Long> seatIds = owned.stream().map( line -> line.getShowSeat().getId()).toList();
+        // GET SEATS ID
+        List<Long> seatIds = owned.stream().map(line -> line.getShowSeat().getId()).toList();
 
-        HoldBooking booking=bookings.findByRef(ref)
-                .orElseThrow(()-> new BmsMissing("Booking not found"));
-        // VALIDATE BOOKING AND LOCK THE ROW IN BOOKING TABLe
+        // VALIDATE BOOKING AND LOCK THE ROW IN BOOKING TABLE
+        HoldBooking booking = bookings.findByRef(ref)
+                .orElseThrow(() -> new BmsMissing("Booking not found!"));
 
         if("CANCELLED".equals(booking.getState())){
             return new HoldTypes.CancellationView(ref, "CANCELLED");
         }
 
-        if(!"CONFIRMED".equals(booking.getState()) || !"HELD".equals(booking.getState())|| bookings.countFutureShows(booking.getShowId()) == 0){
-            throw new BmsConflict("This booking cannot be confirmed!");
+        if ((!"CONFIRMED".equals(booking.getState()) && !"HELD".equals(booking.getState()))
+                || bookings.countFutureShows(booking.getShowId()) == 0) {
+            throw new BmsConflict("This booking cannot be cancelled!");
         }
-        for(long seatId:seatIds){
-            claims.deleteBySeatIdAndRef(seatId,ref);
+
+        for(long seatId : seatIds){
+            claims.deleteBySeatIdAndRef(seatId, ref);
         }
+
         booking.markCancelled();
-        return new HoldTypes.CancellationView(ref,"CANCELLED");
-
+        return  new HoldTypes.CancellationView(ref, "CANCELLED");
     }
-
-
 
 //    public HoldTypes.CancellationView cancel(String ref, long customerId){
 //        // REF belong to given CUSTOMER ID
